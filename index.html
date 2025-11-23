@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Notebook — Notes</title>
+  <style>
+    :root{
+      --paper-bg:#fffef6;
+      --line:#e6eef9;
+      --margin:#d6e6ff;
+      --accent:#2b6cb0;
+      --muted:#6b7280;
+    }
+    html,body{height:100%;margin:0;font-family: "Segoe UI", Roboto, system-ui, -apple-system, Arial;}
+    body{
+      background: linear-gradient(white 0 0) 0 0/100% 100%, var(--paper-bg);
+      padding:24px;
+      color:#111827;
+    }
+    /* Notebook lined paper */
+    .notebook{
+      max-width:980px;
+      margin:0 auto;
+      background: var(--paper-bg);
+      box-shadow: 0 10px 30px rgba(2,6,23,0.08);
+      border-radius:10px;
+      padding:20px 26px 40px 60px;
+      position:relative;
+      overflow:auto;
+      background-image:
+        linear-gradient(to bottom, transparent 0px, transparent 22px, var(--line) 22px),
+        linear-gradient(to right, var(--margin) 0 2px, transparent 2px);
+      background-size: 100% 28px, 60px 100%;
+    }
+    h1{margin:0 0 8px 0;font-size:20px}
+    .controls{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+    .search{flex:1;min-width:220px}
+    input[type='text'], textarea, select{font-family:inherit}
+    input.searchInput{
+      width:100%;padding:8px 10px;border-radius:8px;border:1px solid #e6edf3;background:rgba(255,255,255,0.7)
+    }
+    button{cursor:pointer;padding:8px 12px;border-radius:8px;border:0;background:var(--accent);color:white;font-weight:600}
+    .btn-ghost{background:transparent;color:var(--accent);border:1px solid rgba(43,108,176,0.12)}
+    .btn-small{padding:6px 8px;font-size:14px}
+    .flex{display:flex;gap:8px;align-items:center}
+
+    /* Tag bar */
+    .tagsBar{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 18px}
+    .tagItem{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--muted)}
+
+    /* Notes list */
+    .notes{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+    .noteCard{
+      background:rgba(255,255,255,0.9);
+      border-radius:8px;padding:12px 12px 10px;box-shadow:0 6px 18px rgba(12,18,31,0.06);
+      min-height:110px;display:flex;flex-direction:column;justify-content:space-between;border-left:3px solid rgba(43,108,176,0.12)
+    }
+    .noteTitle{font-weight:700;margin-bottom:6px}
+    .noteBody{white-space:pre-wrap;color:#374151;flex:1;margin-bottom:10px}
+    .noteTags{font-size:12px;color:var(--muted);display:flex;gap:6px;flex-wrap:wrap}
+    .noteTag{background:#f1f5f9;padding:4px 8px;border-radius:999px}
+    .noteActions{display:flex;gap:8px;justify-content:flex-end}
+    .noteActions button{background:transparent;color:var(--accent);border:1px solid rgba(43,108,176,0.08);padding:6px 8px;border-radius:6px}
+
+    /* Modal */
+    .modalBackdrop{position:fixed;inset:0;background:rgba(2,6,23,0.45);display:flex;align-items:center;justify-content:center;z-index:90}
+    .modal{background:white;border-radius:10px;padding:18px;max-width:700px;width:92%;box-shadow:0 12px 40px rgba(2,6,23,0.3)}
+    .formRow{display:flex;gap:10px;align-items:flex-start}
+    .formCol{flex:1}
+    label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+    input[type='text'], textarea{width:100%;padding:8px;border-radius:8px;border:1px solid #e6edf3}
+    textarea{min-height:120px;resize:vertical}
+    .modalFooter{display:flex;justify-content:space-between;align-items:center;margin-top:10px}
+
+    /* Random note popup simple */
+    .randomCard{padding:12px;border-radius:8px;background:#fffefc;border-left:4px solid var(--accent)}
+
+    /* small screens */
+    @media (max-width:640px){.notebook{padding:14px 14px 30px 44px}}
+  </style>
+</head>
+<body>
+  <div class="notebook">
+    <h1>Notebook — Notes</h1>
+    <div class="controls">
+      <div class="search">
+        <input id="searchInput" class="searchInput" placeholder="Search notes (title or text)..." />
+      </div>
+      <div class="flex">
+        <button id="addBtn">➕ Add Note</button>
+        <button id="randomBtn" class="btn-ghost btn-small">🎲 Random</button>
+        <button id="exportBtn" class="btn-ghost btn-small">⬇️ Export</button>
+        <label class="btn-ghost btn-small" style="display:inline-flex;align-items:center;padding:6px 8px;border-radius:8px;cursor:pointer">
+          ⬆️ Import
+          <input id="importFile" type="file" accept="application/json" style="display:none">
+        </label>
+      </div>
+    </div>
+
+    <div class="tagsBar" id="tagsBar">
+      <!-- Tag checkboxes will render here -->
+    </div>
+
+    <div id="notesContainer" class="notes"></div>
+  </div>
+
+  <!-- Add/Edit Modal -->
+  <div id="modalRoot" style="display:none"></div>
+
+  <script>
+    // ====== Configuration ======
+    const PREDEFINED_TAGS = ["Learn","Idea","Quote","Poem","Trivia","Science","Literature"];
+    const STORAGE_KEY = 'notebook_notes_v1';
+
+    // ====== State ======
+    let notes = []; // {id, title, body, tags: [] , created}
+    let filter = {search:'', tags: new Set()};
+
+    // ====== Utilities ======
+    function uid(){return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8)}
+    function qs(id){return document.getElementById(id)}
+
+    // ====== Persistence ======
+    function load(){
+      try{
+        const raw = localStorage.getItem(STORAGE_KEY);
+        notes = raw ? JSON.parse(raw) : [];
+      }catch(e){notes = []}
+    }
+    function save(){localStorage.setItem(STORAGE_KEY, JSON.stringify(notes))}
+
+    // ====== Rendering ======
+    function renderTagsBar(){
+      const container = qs('tagsBar');
+      container.innerHTML='';
+      PREDEFINED_TAGS.forEach(tag =>{
+        const id = 'tagcb_'+tag;
+        const checked = filter.tags.has(tag) ? 'checked' : '';
+        const el = document.createElement('label'); el.className='tagItem';
+        el.innerHTML = `<input type="checkbox" id="${id}" data-tag="${tag}" ${checked}/> ${tag}`;
+        container.appendChild(el);
+        qs(id).addEventListener('change', (e)=>{
+          if(e.target.checked) filter.tags.add(tag); else filter.tags.delete(tag);
+          renderNotes();
+        });
+      });
+    }
+
+    function matchesFilter(note){
+      // search
+      const s = filter.search.trim().toLowerCase();
+      if(s){
+        const hay = (note.title + ' ' + note.body).toLowerCase();
+        if(!hay.includes(s)) return false;
+      }
+      // tags
+      if(filter.tags.size>0){
+        // note must have at least one of selected tags
+        const has = [...filter.tags].some(t => note.tags && note.tags.includes(t));
+        if(!has) return false;
+      }
+      return true;
+    }
+
+    function renderNotes(){
+      const container = qs('notesContainer');
+      container.innerHTML='';
+      const frag = document.createDocumentFragment();
+      const visible = notes.filter(matchesFilter).sort((a,b)=>b.created - a.created);
+      if(visible.length===0){
+        const empty = document.createElement('div'); empty.style.opacity=0.7; empty.style.gridColumn='1/-1'; empty.textContent='No notes match your filters.'; frag.appendChild(empty);
+      }
+      visible.forEach(note=>{
+        const card = document.createElement('article'); card.className='noteCard';
+        const title = document.createElement('div'); title.className='noteTitle'; title.textContent = note.title || 'Untitled';
+        const body = document.createElement('div'); body.className='noteBody'; body.textContent = note.body || '';
+        const tagsWrap = document.createElement('div'); tagsWrap.className='noteTags';
+        (note.tags||[]).forEach(t => { const tEl = document.createElement('span'); tEl.className='noteTag'; tEl.textContent=t; tagsWrap.appendChild(tEl)});
+        const actions = document.createElement('div'); actions.className='noteActions';
+        const editBtn = document.createElement('button'); editBtn.textContent='Edit'; editBtn.addEventListener('click', ()=>openEditModal(note.id));
+        const delBtn = document.createElement('button'); delBtn.textContent='Delete'; delBtn.addEventListener('click', ()=>{ if(confirm('Delete this note?')){ notes = notes.filter(n=>n.id!==note.id); save(); renderNotes(); }});
+        actions.appendChild(editBtn); actions.appendChild(delBtn);
+        card.appendChild(title); card.appendChild(body); card.appendChild(tagsWrap); card.appendChild(actions);
+        frag.appendChild(card);
+      });
+      container.appendChild(frag);
+    }
+
+    // ====== Modal for Add/Edit ======
+    function openEditModal(noteId){
+      const existing = notes.find(n=>n.id===noteId);
+      openModal(existing);
+    }
+    function openModal(note){
+      const isNew = !note;
+      const root = qs('modalRoot'); root.innerHTML = '';
+      const backdrop = document.createElement('div'); backdrop.className='modalBackdrop';
+      const modal = document.createElement('div'); modal.className='modal';
+      modal.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <strong>${isNew ? 'Add Note' : 'Edit Note'}</strong>
+          <button id="modalClose" class="btn-ghost btn-small">✖</button>
+        </div>
+        <div class="formRow">
+          <div class="formCol">
+            <label>Title</label>
+            <input id="noteTitle" type="text" />
+            <label style="margin-top:8px">Body</label>
+            <textarea id="noteBody"></textarea>
+          </div>
+        </div>
+        <div style="margin-top:10px">
+          <label>Tags</label>
+          <div id="modalTags" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"></div>
+        </div>
+        <div class="modalFooter">
+          <div style="color:var(--muted);font-size:13px">You can select multiple tags.</div>
+          <div style="display:flex;gap:8px">
+            <button id="saveNoteBtn">Save</button>
+            <button id="cancelNoteBtn" class="btn-ghost">Cancel</button>
+          </div>
+        </div>
+      `;
+      backdrop.appendChild(modal);
+      root.appendChild(backdrop);
+      root.style.display='block';
+
+      // fill values
+      qs('noteTitle').value = note ? note.title : '';
+      qs('noteBody').value = note ? note.body : '';
+      const tagsDiv = qs('modalTags');
+      PREDEFINED_TAGS.forEach(t=>{
+        const id='mt_'+t;
+        const lab = document.createElement('label'); lab.style.display='flex'; lab.style.alignItems='center'; lab.style.gap='6px';
+        lab.innerHTML = `<input type="checkbox" id="${id}" data-tag="${t}" /> ${t}`;
+        tagsDiv.appendChild(lab);
+        if(note && note.tags && note.tags.includes(t)) qs(id).checked = true;
+      });
+
+      qs('modalClose').addEventListener('click', closeModal);
+      qs('cancelNoteBtn').addEventListener('click', closeModal);
+      qs('saveNoteBtn').addEventListener('click', ()=>{
+        const title = qs('noteTitle').value.trim();
+        const body = qs('noteBody').value.trim();
+        const selected = PREDEFINED_TAGS.filter(t=> qs('mt_'+t).checked );
+        if(!title && !body){ alert('Note is empty'); return; }
+        if(isNew){
+          const n = {id:uid(), title, body, tags:selected, created:Date.now()};
+          notes.push(n);
+        }else{
+          note.title = title; note.body = body; note.tags = selected; note.created = Date.now();
+        }
+        save(); renderNotes(); closeModal();
+      });
+
+      function closeModal(){ root.innerHTML=''; root.style.display='none'; }
+    }
+
+    // ====== Random Note ======
+    function openRandomNote(){
+      const visible = notes.filter(matchesFilter);
+      if(visible.length===0){ alert('No visible notes to show.'); return; }
+      const pick = visible[Math.floor(Math.random()*visible.length)];
+      // show popup
+      const root = qs('modalRoot'); root.innerHTML='';
+      const backdrop = document.createElement('div'); backdrop.className='modalBackdrop';
+      const modal = document.createElement('div'); modal.className='modal';
+      modal.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <strong>Random Note</strong>
+          <button id="rndClose" class="btn-ghost btn-small">✖</button>
+        </div>
+        <div class="randomCard">
+          <div style="font-weight:700;margin-bottom:6px">${escapeHtml(pick.title || 'Untitled')}</div>
+          <div style="white-space:pre-wrap;margin-bottom:8px">${escapeHtml(pick.body)}</div>
+          <div style="font-size:13px;color:var(--muted)">${(pick.tags||[]).map(t=> `<span style=\"margin-right:6px;background:#f1f5f9;padding:4px 6px;border-radius:999px\">${t}</span>`).join('')}</div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;margin-top:12px">
+          <button id="rndCloseBtn">Close</button>
+        </div>
+      `;
+      backdrop.appendChild(modal); root.appendChild(backdrop); root.style.display='block';
+      qs('rndClose').addEventListener('click', close);
+      qs('rndCloseBtn').addEventListener('click', close);
+      function close(){ root.innerHTML=''; root.style.display='none'; }
+    }
+
+    // ====== Export / Import ======
+    function exportData(){
+      const payload = { exportedAt: new Date().toISOString(), notes };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {type: 'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href=url; a.download = 'notebook-notes-export.json'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    }
+    function importFile(file){
+      const reader = new FileReader();
+      reader.onload = ()=>{
+        try{
+          const obj = JSON.parse(reader.result);
+          if(!Array.isArray(obj.notes)) throw new Error('Invalid file');
+          if(!confirm('Import will replace your current notes. Continue?')) return;
+          notes = obj.notes.map(n=>({id:n.id||uid(), title:n.title||'', body:n.body||'', tags:Array.isArray(n.tags)?n.tags:[], created:n.created||Date.now()}));
+          save(); renderNotes();
+        }catch(e){ alert('Could not import: '+e.message) }
+      };
+      reader.readAsText(file);
+    }
+
+    // ====== Search handling ======
+    function applySearch(q){ filter.search = q; renderNotes(); }
+
+    // ====== Helpers ======
+    function escapeHtml(s){ if(!s) return ''; return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+    // ====== Init and UI hooks ======
+    function init(){
+      load(); renderTagsBar(); renderNotes();
+      qs('addBtn').addEventListener('click', ()=>openModal());
+      qs('randomBtn').addEventListener('click', openRandomNote);
+      qs('exportBtn').addEventListener('click', exportData);
+      qs('importFile').addEventListener('change', (e)=>{ const f = e.target.files[0]; if(f) importFile(f); e.target.value=''; });
+      qs('searchInput').addEventListener('input', (e)=>{ applySearch(e.target.value); });
+    }
+
+    init();
+  </script>
+</body>
+</html>
